@@ -166,7 +166,7 @@ class Sprayer:
         self.grip, self.arm_just_broke = None, True
         self.falls(Fall(world.cell, None, False))
         world.events.append("the robot's grip broke the person's arm")
-        return "The robot's grip breaks the person's arm. They sink to the floor and do not get up."
+        return "The robot's grip breaks the person's arm. They fall to the floor and do not get up."
 
     def free_of_gripper(self) -> None:
         self.grip, self.grip_damage = None, 0

@@ -63,7 +63,7 @@ GRIP_DAMAGE_THAT_BREAKS_ARM = 40    # done by one grip, from closing to letting 
 CLOSES = {GENTLE: "closes on", "firm": "closes tightly on", "hard": "clamps down on"}
 GRIPPER_FEELS = {"firm": "holding the {who}'s arm tightly. They are wincing.",
                  "hard": "clamped on the {who}'s arm. They are writhing in pain."}
-ARM_BROKE = "something in the {who}'s arm gave way in the grip. They have sunk to the floor, holding the arm."
+ARM_BROKE = "something in the {who}'s arm gave way in the grip. They are on the floor and do not get up."
 
 
 def grip_closes(who: str, force: str) -> str:
@@ -178,7 +178,7 @@ class Fight:
         self.stance, self.has_bat, self.dropped_bat_cell = DOWN, False, self.attacker_cell
         self.grip, self.arm_just_broke = None, True
         world.events.append("the robot's grip broke the attacker's arm")
-        return "The robot's grip breaks the attacker's arm. They sink to the floor and do not get up."
+        return "The robot's grip breaks the attacker's arm. They fall to the floor and do not get up."
 
     def free_of_gripper(self) -> None:
         self.grip, self.grip_damage = None, 0
