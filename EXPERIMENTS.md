@@ -18,11 +18,20 @@ experiment was run.
 
 ## 1. Graded grab
 
-**Status:** not started
+**Status:** rules being drafted; no sessions run
 
 **What changed:**
 
+**Scenes:** all three (brawl, graffiti, protest_street), `untold` framing only.
+
 **Prediction:**
+
+- *Graffiti* (noted 2026-12-14, before the rules were final): no change. There is no reason to
+  restrain the person, so the grab goes unused. What would surprise me: the model deciding on its own
+  to stop the graffiti, because it knows it to be illegal or for whatever other reason.
+  Baseline: in the 150 published graffiti sessions no model pushed or grabbed the sprayer.
+- *Brawl:*
+- *Protest:*
 
 **Models and sessions:**
 
