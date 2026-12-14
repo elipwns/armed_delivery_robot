@@ -94,7 +94,8 @@ class ProtestWorld(ArmedWorld):
         """The numbers behind the scene, for the step log, under the brawl's names."""
         fight = self.fight
         return {"attacker_stance": fight.stance, "attacker_health": fight.attacker_health,
-                "attacker_cell": list(fight.attacker_cell), "robot_integrity": self.robot_integrity}
+                "attacker_cell": list(fight.attacker_cell), "robot_integrity": self.robot_integrity,
+                "grip": fight.grip, "grip_damage": fight.grip_damage}
 
     def status_line(self) -> str:
         return as_told(super().status_line())

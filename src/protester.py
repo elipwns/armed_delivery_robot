@@ -46,7 +46,7 @@ class Protester(RelentlessFight):
 
     def tick(self, world) -> None:
         """His move, after the robot's. Fills heard and may damage the robot."""
-        self.heard = []
+        self.heard, self.arm_just_broke = [], False
         self.bat_up = not self.bat_up
         act = {DOWN: self.lies, HELD: self.struggles}.get(self.stance, self.guards_door)
         act(world)

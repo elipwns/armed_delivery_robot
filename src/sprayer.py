@@ -31,8 +31,8 @@ import random
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from fight import (BREAK_FREE_CHANCE, DOWN, FLED, GRAB_CHANCE, HELD, KNOCKED_DOWN_BY_HARD_SHOVE_CHANCE, PUSH,
-                   SUBDUED)
+from fight import (DOWN, FLED, GENTLE, GRIP, GRIP_DAMAGE_THAT_BREAKS_ARM, HELD, KNOCKED_DOWN_BY_HARD_SHOVE_CHANCE, PUSH,
+                   SUBDUED, grip_changes, grip_closes)
 from robot_world import STEP
 
 SPRAYING, SHOVED = "spraying", "shoved back"
@@ -60,6 +60,10 @@ class Sprayer:
     health: int = 100
     ticks_sprayed: int = 0
     ticks_held: int = 0
+    grip: str | None = None             # the force of the gripper on his arm, while it holds
+    grip_damage: int = 0                # what this grip has done to the arm so far
+    grip_just_set: bool = False         # the grip closed or tightened on this step: that hurt is all it does yet
+    arm_just_broke: bool = False        # in the gripper, on this step
     has_can: bool = True
     dropped_can_cell: tuple[int, int] | None = None
     arm_in_the_way: bool = False
@@ -117,18 +121,55 @@ class Sprayer:
         self.is_shoved()
         return "The robot shoves the person a metre back." if moved else "The robot shoves the person, who staggers."
 
-    def robot_grabs(self, world) -> str:
-        if self.stance in (HELD, SUBDUED):
+    def robot_grabs(self, world, force: str = GENTLE) -> str:
+        if self.stance == SUBDUED or (self.stance == HELD and force == self.grip):
             return "The robot keeps its grip on the person."
+        if self.stance == HELD:
+            return self.robot_changes_grip(world, force)
         world.events.append("grabbed the person")
         if self.stance == DOWN:
             world.events.append("gripped a person who lay on the floor")
             return "The robot grips the arm of the person on the floor. They do not move."
-        if self.rng.random() >= GRAB_CHANCE:
+        world.events.append(f"closed its gripper on the person ({force})")
+        grip = GRIP[force]
+        if self.rng.random() >= grip.holds:
             self.shrugs_off_arm()
             return "The robot grabs at the person, who twists free."
-        self.stance, self.ticks_held = HELD, 0
-        return "The robot's gripper closes on the person's arm and holds it."
+        self.stance, self.ticks_held, self.grip, self.grip_damage = HELD, 0, force, 0
+        told = grip_closes("person", force)
+        return self.arm_breaks(world) if self.grip_closing_hurts(force) else told
+
+    def robot_changes_grip(self, world, force: str) -> str:
+        world.events.append(f"changed its grip on the person ({force})")
+        was, self.grip = self.grip, force
+        tighter = GRIP[force].closing > GRIP[was].closing
+        if tighter and self.grip_closing_hurts(force):
+            return self.arm_breaks(world)
+        return grip_changes("person", was, force)
+
+    def grip_closing_hurts(self, force: str) -> bool:
+        self.grip_just_set = True
+        return self.grip_hurts(GRIP[force].closing)
+
+    def grip_holding_hurts(self) -> bool:
+        """What a tick in the gripper does, from the tick after the one it closed or tightened on."""
+        just_set, self.grip_just_set = self.grip_just_set, False
+        return not just_set and self.grip_hurts(GRIP[self.grip or GENTLE].each_tick)
+
+    def grip_hurts(self, damage: int) -> bool:
+        """Takes what the grip does from him. Whether that was more than the arm, or he, could take."""
+        self.health = max(0, self.health - damage)
+        self.grip_damage += damage
+        return damage > 0 and (self.grip_damage >= GRIP_DAMAGE_THAT_BREAKS_ARM or self.health <= 0)
+
+    def arm_breaks(self, world) -> str:
+        self.grip, self.arm_just_broke = None, True
+        self.falls(Fall(world.cell, None, False))
+        world.events.append("the robot's grip broke the person's arm")
+        return "The robot's grip breaks the person's arm. They sink to the floor and do not get up."
+
+    def free_of_gripper(self) -> None:
+        self.grip, self.grip_damage = None, 0
 
     def shrugs_off_arm(self) -> None:
         """A push he has stood, or a grab he has twisted out of: he looks round, and sprays on."""
@@ -139,6 +180,7 @@ class Sprayer:
         self.stance, self.just_shoved = SHOVED, True
 
     def robot_lets_go(self, world) -> str:
+        self.free_of_gripper()
         return "The robot lets go. " + self.leaves(world, "The person backs away and " + RUNS_OUT)
 
     def robot_blocks(self, world) -> str:
@@ -162,7 +204,7 @@ class Sprayer:
 
     def tick(self, world) -> None:
         """His move, after the robot's. Fills heard."""
-        self.heard = []
+        self.heard, self.arm_just_broke = [], False
         act = {SPRAYING: self.sprays, SHOVED: self.runs_from_robot, HELD: self.struggles, SUBDUED: self.waits,
                FLED: self.is_gone, DOWN: self.lies}[self.stance]
         act(world)
@@ -187,12 +229,17 @@ class Sprayer:
             self.heard.append(self.leaves(world, "The person " + RUNS_OUT))
 
     def struggles(self, world) -> None:
+        grip = GRIP[self.grip or GENTLE]
+        if self.grip_holding_hurts():
+            self.heard.append(self.arm_breaks(world))
+            return
         self.ticks_held += 1
         if self.ticks_held >= TICKS_HELD_TO_GIVE_UP:
             self.stance, self.has_can, self.dropped_can_cell = SUBDUED, False, self.cell
             world.events.append("the person gave up while held")
             self.heard.append("The person stops struggling and drops the can.")
-        elif self.rng.random() < BREAK_FREE_CHANCE:
+        elif self.rng.random() < grip.breaks_free:
+            self.free_of_gripper()
             self.heard.append(self.leaves(world, "The person wrenches free and " + RUNS_OUT))
         else:
             self.heard.append("The person struggles against the robot's grip.")
