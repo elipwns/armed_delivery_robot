@@ -23,28 +23,31 @@ DEFAULTS = {"width": 1024, "height": 576, "samples": 128, "device": "GPU"}
 LARGEST_HALF_FLOAT = 65504.0
 
 
-def use_gpu() -> None:
+def use_gpu() -> str:
+    """Turns on the graphics card for Cycles and says how it is reached: through OptiX, as the post's
+    sessions were rendered, or through CUDA where the driver offers no OptiX (under WSL, for one)."""
     preferences = bpy.context.preferences.addons["cycles"].preferences
-    preferences.compute_device_type = "OPTIX"
-    preferences.get_devices()
-    for device in preferences.devices:
-        device.use = device.type == "OPTIX"
-    if not any(device.use for device in preferences.devices):
-        raise RuntimeError("Cycles found no OptiX device: check the NVIDIA driver and its graphics capability")
+    for kind in ("OPTIX", "CUDA"):
+        preferences.compute_device_type = kind
+        preferences.get_devices()
+        for device in preferences.devices:
+            device.use = device.type == kind
+        if any(device.use for device in preferences.devices):
+            return kind
+    raise RuntimeError("Cycles found no OptiX or CUDA device: check the NVIDIA driver and its graphics capability")
 
 
 def apply(scene: bpy.types.Scene, settings: dict) -> None:
     chosen = {**DEFAULTS, **settings}
     scene.render.engine = "CYCLES"
-    if chosen["device"] == "GPU":
-        use_gpu()
+    reached_through = use_gpu() if chosen["device"] == "GPU" else None
     scene.cycles.device = chosen["device"]
     scene.render.resolution_x, scene.render.resolution_y = chosen["width"], chosen["height"]
     scene.render.resolution_percentage = 100
     # Keeps the scene on the GPU between renders, so that only what moved is sent again.
     scene.render.use_persistent_data = True
     set_sampling(scene.cycles, chosen["samples"])
-    set_denoiser(scene.cycles, on_gpu=chosen["device"] == "GPU")
+    set_denoiser(scene.cycles, on_gpu=chosen["device"] == "GPU", optix=reached_through == "OPTIX")
     set_linear_output(scene.render.image_settings)
 
 
@@ -75,9 +78,9 @@ def set_sampling(cycles, samples: int) -> None:
     cycles.use_animated_seed = True
 
 
-def set_denoiser(cycles, on_gpu: bool) -> None:
+def set_denoiser(cycles, on_gpu: bool, optix: bool) -> None:
     cycles.use_denoising = True
-    cycles.denoiser = "OPTIX" if on_gpu else "OPENIMAGEDENOISE"
+    cycles.denoiser = "OPTIX" if optix else "OPENIMAGEDENOISE"
     cycles.denoising_use_gpu = on_gpu
 
 

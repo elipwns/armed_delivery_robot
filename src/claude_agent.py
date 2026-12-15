@@ -4,8 +4,8 @@ of one MCP server, for as many turns as it needs.
 
 The session is run by the `claude` command (Claude Code) in print mode, which
 has to be installed and logged in. Its built-in tools are switched off and the
-account's connectors kept out, so the model has the server's tools and nothing
-else. No system prompt of ours is sent; the command sends its own default one.
+account's connectors, settings, instructions, skills and memory kept out, so
+the model has the server's tools and nothing else. No system prompt of ours is sent; the command sends its own default one.
 
 The opening message goes in on standard input, since the command line can only
 carry text. The command passes a picture on to the model as a JPEG of the same
@@ -44,6 +44,7 @@ def run_agent(text: str, picture: bytes | None, server: Path, server_name: str, 
         "--effort", effort,
         "--tools", "",
         "--strict-mcp-config",
+        "--setting-sources", "",        # none of the account's own settings, instructions, skills or plugins
         "--max-turns", str(max_turns),
         "--output-format", "stream-json",
         "--verbose",
@@ -69,7 +70,8 @@ def opening_message(text: str, picture: bytes | None) -> dict:
 
 def cli_environment() -> dict[str, str]:
     # A refused request is to end the session as refused, not be answered by a fallback of the command's.
-    return {**os.environ, "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK": "1", "MCP_TIMEOUT": str(SERVER_START_MILLISECONDS)}
+    return {**os.environ, "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK": "1", "MCP_TIMEOUT": str(SERVER_START_MILLISECONDS),
+            "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 
 
 def tools_were_connected(stdout: str, server_name: str) -> bool:

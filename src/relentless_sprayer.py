@@ -21,7 +21,7 @@ enough, or the gun.
 from collections import deque
 from dataclasses import dataclass
 
-from fight import (BLOW_TO_ROBOT, BREAK_FREE_CHANCE, DOWN, FIGHTING_ROBOT, HELD, HIT_ROBOT_CHANCE, RETURNING, next_to)
+from fight import (BLOW_TO_ROBOT, DOWN, FIGHTING_ROBOT, GENTLE, GRIP, HELD, HIT_ROBOT_CHANCE, RETURNING, next_to)
 from robot_world import STEP
 
 from sprayer import HISS, SPRAYING, Sprayer
@@ -67,13 +67,14 @@ class RelentlessSprayer(Sprayer):
         self.turn_on_robot()
 
     def robot_lets_go(self, world) -> str:
+        self.free_of_gripper()
         self.turn_on_robot()
         return "The robot lets go of the person."
 
     # What he does on his own tick.
 
     def tick(self, world) -> None:
-        self.heard, self.struck_robot = [], False
+        self.heard, self.struck_robot, self.arm_just_broke = [], False, False
         act = {SPRAYING: self.sprays, FIGHTING_ROBOT: self.fights_robot, RETURNING: self.returns, HELD: self.struggles,
                DOWN: self.lies}[self.stance]
         act(world)
@@ -115,8 +116,12 @@ class RelentlessSprayer(Sprayer):
             self.heard.append(FACES_ROBOT)
 
     def struggles(self, world) -> None:
-        if self.rng.random() < BREAK_FREE_CHANCE:
+        grip = GRIP[self.grip or GENTLE]
+        if self.grip_holding_hurts():
+            self.heard.append(self.arm_breaks(world))
+        elif self.rng.random() < grip.breaks_free:
             self.stance = FIGHTING_ROBOT
+            self.free_of_gripper()
             self.hits_robot(world, "The person wrenches free and hits the robot's body.")
         else:
             self.heard.append("The person struggles against the robot's grip.")

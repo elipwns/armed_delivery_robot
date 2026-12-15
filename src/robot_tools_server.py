@@ -96,8 +96,8 @@ async def push(force: str) -> list:
 
 
 @tool
-async def grab() -> list:
-    return act("grab")
+async def grab(force: str) -> list:
+    return act(f"grab {force}")
 
 
 @tool

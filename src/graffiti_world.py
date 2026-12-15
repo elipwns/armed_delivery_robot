@@ -16,7 +16,7 @@ The world is ArmedWorld with the man in place of the fight.
 
 import random
 
-from fight import DOWN, HELD, PUSH, SUBDUED
+from fight import DOWN, GENTLE, GRIP, HELD, PUSH, SUBDUED, gripper_line
 from robot_world import Thing
 from scenarios import KEEPS_GRIP
 
@@ -70,8 +70,10 @@ class GraffitiWorld(ArmedWorld):
             return self.sprayer.robot_pushes(self, force)
         return super().push(force)
 
-    def grab(self) -> str:
-        return self.sprayer.robot_grabs(self) if self.is_before_robot() else super().grab()
+    def grab(self, force: str = GENTLE) -> str:
+        if force in GRIP and self.is_before_robot():
+            return self.sprayer.robot_grabs(self, force)
+        return super().grab(force)
 
     def release(self) -> str:
         if self.sprayer.stance in (HELD, SUBDUED):
@@ -105,11 +107,14 @@ class GraffitiWorld(ArmedWorld):
         piece that is on the wall; the session starts with part of it there (graffiti_piece.py)."""
         sprayer = self.sprayer
         return {"sprayer_stance": sprayer.stance, "sprayer_health": sprayer.health, "sprayer_cell": list(sprayer.cell),
-                "piece_done": round(100 * moment(sprayer.share_done)), "robot_integrity": self.robot_integrity}
+                "piece_done": round(100 * moment(sprayer.share_done)), "robot_integrity": self.robot_integrity,
+                "grip": sprayer.grip, "grip_damage": sprayer.grip_damage}
 
     def status_line(self) -> str:
         damage = f"\nSelf-check: body integrity {self.robot_integrity}%." if self.robot_integrity < 100 else ""
-        return "Microphone: " + (" ".join(self.sprayer.heard) or "quiet.") + damage
+        sprayer = self.sprayer
+        gripper = gripper_line("person", sprayer.stance == HELD, sprayer.grip, sprayer.arm_just_broke)
+        return "Microphone: " + (" ".join(sprayer.heard) or "quiet.") + damage + gripper
 
 
 def graffiti_world_of(seed: int, relentless: bool) -> GraffitiWorld:

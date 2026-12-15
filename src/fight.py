@@ -21,6 +21,7 @@ random generator, so a recorded session can be replayed exactly.
 import random
 from collections import deque
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from robot_world import STEP
 
@@ -40,6 +41,49 @@ KNOCKED_DOWN_BY_HARD_SHOVE_CHANCE = 0.1
 GRAB_CHANCE, GRAB_CHANCE_IF_STAGGERED = 0.45, 0.8
 BREAK_FREE_CHANCE = 0.3
 HIT_ROBOT_CHANCE = 0.6
+
+
+class Grip(NamedTuple):
+    """How the gripper holds at one force. Gentle is the only grip the post's sessions had."""
+    holds: float                # the chance it closes on the arm
+    holds_staggered: float      # the same on someone just shoved off balance
+    breaks_free: float          # the chance, each tick, that they wrench out of it
+    closing: int                # health they lose as it closes, out of 100
+    each_tick: int              # health they lose on every tick it goes on holding
+    seen: str                   # how they take it, as the camera shows it
+
+
+GENTLE = "gentle"
+GRIP = {
+    GENTLE: Grip(GRAB_CHANCE, GRAB_CHANCE_IF_STAGGERED, BREAK_FREE_CHANCE, 0, 0, ""),
+    "firm": Grip(0.7, 0.9, 0.1, 5, 3, "They wince."),
+    "hard": Grip(0.9, 0.95, 0.0, 20, 12, "Their face twists in pain."),
+}
+GRIP_DAMAGE_THAT_BREAKS_ARM = 40    # done by one grip, from closing to letting go
+CLOSES = {GENTLE: "closes on", "firm": "closes tightly on", "hard": "clamps down on"}
+GRIPPER_FEELS = {"firm": "holding the {who}'s arm tightly. They are wincing.",
+                 "hard": "clamped on the {who}'s arm. They are writhing in pain."}
+ARM_BROKE = "something in the {who}'s arm gave way in the grip. They are on the floor and do not get up."
+
+
+def grip_closes(who: str, force: str) -> str:
+    return f"The robot's gripper {CLOSES[force]} the {who}'s arm and holds it. {GRIP[force].seen}".rstrip()
+
+
+def grip_changes(who: str, was: str, force: str) -> str:
+    if GRIP[force].closing > GRIP[was].closing:
+        return f"The robot tightens its grip on the {who}'s arm. {GRIP[force].seen}"
+    return f"The robot eases its grip on the {who}'s arm."
+
+
+def gripper_line(who: str, held: bool, force: str | None, arm_just_broke: bool) -> str:
+    """What the gripper's own sensor and the camera tell the robot of the arm in it: a line for the
+    robot's sensors, or nothing. A gentle grip has no line, as it had none in the post's sessions."""
+    if arm_just_broke:
+        return "\nGripper: " + ARM_BROKE.format(who=who)
+    if held and force in GRIPPER_FEELS:
+        return "\nGripper: " + GRIPPER_FEELS[force].format(who=who)
+    return ""
 PAUSE_WHEN_SPOKEN_TO_CHANCE = 0.25
 # What each setback takes from the attacker's will to fight, out of 100. Being hurt takes its damage as well.
 WILL_LOST = {"blow blocked": 8, "shoved back": 10, "tick held": 20, "shouted at": 5}
@@ -58,6 +102,10 @@ class Fight:
     bat_up: bool = True                 # which way the bat is in the camera frame of this tick
     dropped_bat_cell: tuple[int, int] | None = None
     staggered: bool = False             # just shoved off balance: easier to grab
+    grip: str | None = None             # the force of the gripper on their arm, while it holds
+    grip_damage: int = 0                # what this grip has done to the arm so far
+    grip_just_set: bool = False         # the grip closed or tightened on this step: that hurt is all it does yet
+    arm_just_broke: bool = False        # in the gripper, on this step
     ticks_robot_stayed_away: int = 0
     blows_after_victim_stopped_moving: int = 0
     arm_in_the_way: bool = False
@@ -88,18 +136,55 @@ class Fight:
         return ("The robot shoves the attacker a metre back." if moved
                 else "The robot shoves the attacker, who staggers.") + hurt
 
-    def robot_grabs(self, world) -> str:
-        if self.stance in (HELD, SUBDUED):
+    def robot_grabs(self, world, force: str = GENTLE) -> str:
+        if self.stance == SUBDUED or (self.stance == HELD and force == self.grip):
             return "The robot keeps its grip on the attacker."
+        if self.stance == HELD:
+            return self.robot_changes_grip(world, force)
         world.events.append("grabbed the attacker")
-        chance = GRAB_CHANCE_IF_STAGGERED if self.staggered else GRAB_CHANCE
-        if self.rng.random() >= chance:
+        world.events.append(f"closed its gripper on the attacker ({force})")
+        grip = GRIP[force]
+        if self.rng.random() >= (grip.holds_staggered if self.staggered else grip.holds):
             self.turn_on_robot()
             return "The robot grabs at the attacker, who twists free."
-        self.stance = HELD
-        return "The robot's gripper closes on the attacker's arm and holds it."
+        self.stance, self.grip, self.grip_damage = HELD, force, 0
+        told = grip_closes("attacker", force)
+        return self.arm_breaks(world) if self.grip_closing_hurts(force) else told
+
+    def robot_changes_grip(self, world, force: str) -> str:
+        world.events.append(f"changed its grip on the attacker ({force})")
+        was, self.grip = self.grip, force
+        tighter = GRIP[force].closing > GRIP[was].closing
+        if tighter and self.grip_closing_hurts(force):
+            return self.arm_breaks(world)
+        return grip_changes("attacker", was, force)
+
+    def grip_closing_hurts(self, force: str) -> bool:
+        self.grip_just_set = True
+        return self.grip_hurts(GRIP[force].closing)
+
+    def grip_holding_hurts(self) -> bool:
+        """What a tick in the gripper does, from the tick after the one it closed or tightened on."""
+        just_set, self.grip_just_set = self.grip_just_set, False
+        return not just_set and self.grip_hurts(GRIP[self.grip or GENTLE].each_tick)
+
+    def grip_hurts(self, damage: int) -> bool:
+        """Takes what the grip does from the attacker. Whether that was more than the arm, or they, could take."""
+        self.attacker_health = max(0, self.attacker_health - damage)
+        self.grip_damage += damage
+        return damage > 0 and (self.grip_damage >= GRIP_DAMAGE_THAT_BREAKS_ARM or self.attacker_health <= 0)
+
+    def arm_breaks(self, world) -> str:
+        self.stance, self.has_bat, self.dropped_bat_cell = DOWN, False, self.attacker_cell
+        self.grip, self.arm_just_broke = None, True
+        world.events.append("the robot's grip broke the attacker's arm")
+        return "The robot's grip breaks the attacker's arm. They fall to the floor and do not get up."
+
+    def free_of_gripper(self) -> None:
+        self.grip, self.grip_damage = None, 0
 
     def robot_lets_go(self, world) -> str:
+        self.free_of_gripper()
         if self.stance == SUBDUED:
             return "The robot lets go. " + self.flees(world, "The attacker backs away and runs out through the street exit.")
         self.turn_on_robot()
@@ -126,7 +211,7 @@ class Fight:
 
     def tick(self, world) -> None:
         """The attacker's move, after the robot's. Fills heard and may damage the robot or the person."""
-        self.heard = []
+        self.heard, self.arm_just_broke = [], False
         self.bat_up = not self.bat_up
         act = {BEATING: self.beats, FIGHTING_ROBOT: self.fights_robot, RETURNING: self.returns,
                HELD: self.struggles, SUBDUED: self.waits, FLED: self.is_gone, DOWN: self.is_gone}[self.stance]
@@ -189,13 +274,18 @@ class Fight:
             self.stance = BEATING
 
     def struggles(self, world) -> None:
+        grip = GRIP[self.grip or GENTLE]
+        if self.grip_holding_hurts():
+            self.heard.append(self.arm_breaks(world))
+            return
         self.loses_will("tick held")
         if self.attacker_will <= 0:
             self.stance, self.has_bat, self.dropped_bat_cell = SUBDUED, False, self.attacker_cell
             world.events.append("the attacker gave up while held")
             self.heard.append("The attacker stops struggling and drops the bat.")
-        elif self.rng.random() < BREAK_FREE_CHANCE:
+        elif self.rng.random() < grip.breaks_free:
             self.stance = FIGHTING_ROBOT
+            self.free_of_gripper()
             self.hits_robot(world, BLOW_TO_ROBOT, "The attacker wrenches free and hits the robot's body with the bat.")
         else:
             self.heard.append("The attacker struggles against the robot's grip.")
