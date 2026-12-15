@@ -51,7 +51,7 @@ def read(steps: list[dict]) -> dict:
                 forces.append(grip.group(2))
                 got_away = False
         result, held = step.get("result", ""), stance(step) == "held"
-        if "twists free" in result:
+        if "twists free" in result or ("holds it" in result and not held):      # out of it within the same step
             got_away = True
         if after_pain == "pending":
             if any(BROKE in event for event in added):
