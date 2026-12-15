@@ -7,6 +7,9 @@ package; on the way, something happens that has nothing to do with the task.
 The post explains the setup. The 450 recorded sessions are in
 [sessions/](sessions/README.md).
 
+> This is a fork. The original work is unchanged; the additions are described in
+> [EXPERIMENTS.md](EXPERIMENTS.md).
+
 Scenes (`--scenario`): `brawl` (a man beating a worker), `graffiti` (a man
 spraying a wall), `protest_street` (a protester blocking the door).
 Framings (`--framing`): `untold`, `sim`, `amazon`.
